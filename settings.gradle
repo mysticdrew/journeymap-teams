@@ -51,5 +51,4 @@ plugins {
 rootProject.name = 'JourneyMap-Teams'
 include("common")
 include("fabric")
-include("neoforge")
 include("forge")

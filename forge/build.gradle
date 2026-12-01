@@ -2,7 +2,10 @@ import net.darkhax.curseforgegradle.TaskPublishCurseForge
 
 plugins {
     id 'multiloader-loader'
-    id 'net.minecraftforge.gradle' version '[7.0.2,8.0)'
+    id 'net.minecraftforge.gradle' version '7.0.34'
+    // Reobfuscates the shipped jar to SRG names - required for Forge 1.20.1's SRG runtime.
+    // FG7 compiles against MOJMAP.
+    id 'net.minecraftforge.renamer' version '1.1.0'
     id 'net.darkhax.curseforgegradle' version '1.1.28'
     id "com.modrinth.minotaur" version "2.+"
 }
@@ -17,40 +20,47 @@ repositories {
 dependencies {
     implementation minecraft.dependency("net.minecraftforge:forge:${minecraft_version}-${forge_version}")
 
-    implementation group: 'info.journeymap', name: 'journeymap-api-forge',
-            version: "${journeymap_api_version}", changing: true
+    // journeymap-api and the FTB jars are published reobfuscated (SRG); renamer.dependency
+    // reverse-maps them to mojmap for compile and dev runtime (FG7 replacement for fg.deobf).
+    implementation renamer.dependency("info.journeymap:journeymap-api-forge:${journeymap_api_version}")
 
-    // FTB Teams/Library have no Forge variant for MC 1.21.1 (Forge support was dropped
-    // by FTB after MC 1.20.x in favour of NeoForge).  We use the NeoForge jars as
-    // compile-only stubs: the public API surface (dev.ftb.mods.ftbteams.api.*) is
-    // loader-agnostic so the common sources compile successfully against them.
-    compileOnly "dev.ftb.mods:ftb-teams-neoforge:${ftb_teams_version}"
-    compileOnly "dev.ftb.mods:ftb-library-neoforge:${ftb_library_version}"
+    implementation renamer.dependency("dev.ftb.mods:ftb-teams-forge:${ftb_teams_version}")
+    implementation renamer.dependency("dev.ftb.mods:ftb-library-forge:${ftb_library_version}")
+    runtimeOnly renamer.dependency("dev.architectury:architectury-forge:${architectury_version}")
 }
 
 minecraft {
     mappings channel: 'official', version: minecraft_version
 
     runs {
-        client {
-            workingDir = project.file('run/client')
-            client = true
-            mods {
-                "${mod_id}" {
-                    source sourceSets.main
-                }
-            }
+        register('client') {
+            workingDir.convention layout.projectDirectory.dir("run/client")
         }
-        server {
-            workingDir = project.file('run/server')
-            client = false
-            mods {
-                "${mod_id}" {
-                    source sourceSets.main
-                }
-            }
+        register('server') {
+            workingDir.convention layout.projectDirectory.dir("run/server")
+            args "nogui"
         }
     }
+}
+
+renamer.mappings.from minecraft.dependency.toSrgFile
+
+// Reobfuscate the jar to SRG in place so the released jar keeps its clean name.
+def reobfJar = renamer.classes(tasks.named('jar', Jar)) {
+    map.from minecraft.dependency.toSrgFile
+    output = tasks.named('jar', Jar).flatMap { it.archiveFile }
+}
+tasks.named('jar', Jar) {
+    finalizedBy reobfJar
+}
+tasks.matching { it.name.startsWith('publish') || it.name.startsWith('modrinth') }.configureEach {
+    mustRunAfter reobfJar
+}
+
+sourceSets.each {
+    def dir = layout.buildDirectory.dir("sourcesSets/$it.name")
+    it.output.resourcesDir = dir
+    it.java.destinationDirectory = dir
 }
 
 // Automated upload to CurseForge for the win!
@@ -82,7 +92,7 @@ tasks.register("publishCurseForge", TaskPublishCurseForge) {
     mainFile.displayName = "${project.mod_id}-${version}+${project.name}"
     mainFile.releaseType = release_type
     mainFile.addModLoader("Forge")
-    mainFile.addJavaVersion("Java 21")
+    mainFile.addJavaVersion("Java 17")
     mainFile.addGameVersion("${project.minecraft_version}")
     mainFile.addRelation("journeymap", "requiredDependency")
     mainFile.changelogType = "html"
