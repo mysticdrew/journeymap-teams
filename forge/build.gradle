@@ -94,6 +94,8 @@ tasks.register("publishCurseForge", TaskPublishCurseForge) {
     mainFile.addModLoader("Forge")
     mainFile.addJavaVersion("Java 17")
     mainFile.addGameVersion("${project.minecraft_version}")
+    mainFile.addEnvironment("Client")
+    mainFile.addEnvironment("Server")
     mainFile.addRelation("journeymap", "requiredDependency")
     mainFile.changelogType = "html"
     mainFile.changelog = file(layout.buildDirectory.dir("doc").get().asFile.path + "/changelog.html")
